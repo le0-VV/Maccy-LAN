@@ -92,6 +92,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     migrateUserDefaults()
     disableUnusedGlobalHotkeys()
 
+    updateLANPasteboardServer()
+    Task {
+      for await _ in Defaults.updates(.lanPasteboardServerEnabled, initial: false) {
+        updateLANPasteboardServer()
+      }
+    }
+    Task {
+      for await _ in Defaults.updates(.lanPasteboardServerPort, initial: false) {
+        updateLANPasteboardServer()
+      }
+    }
+    Task {
+      for await _ in Defaults.updates(.lanPasteboardSharedSecret, initial: false) {
+        updateLANPasteboardServer()
+      }
+    }
+
     panel = FloatingPanel(
       contentRect: NSRect(origin: .zero, size: Defaults[.windowSize]),
       identifier: Bundle.main.bundleIdentifier ?? "org.p0deje.Maccy",
@@ -108,9 +125,23 @@ class AppDelegate: NSObject, NSApplicationDelegate {
   }
 
   func applicationWillTerminate(_ notification: Notification) {
+    LANPasteboardServer.shared.stop()
+
     if Defaults[.clearOnQuit] {
       AppState.shared.history.clear()
     }
+  }
+
+  private func updateLANPasteboardServer() {
+    LANPasteboardServer.shared.stop()
+
+    guard Defaults[.lanPasteboardServerEnabled] else {
+      return
+    }
+
+    let configuredPort = Defaults[.lanPasteboardServerPort]
+    let port = UInt16(max(1, min(65_535, configuredPort)))
+    LANPasteboardServer.shared.start(port: port, sharedSecret: Defaults[.lanPasteboardSharedSecret])
   }
 
   private func migrateUserDefaults() {

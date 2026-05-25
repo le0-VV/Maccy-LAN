@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © Alexey Rodionov</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Maccy LAN uses the local network to receive clipboard data from trusted devices.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>SUEnableDownloaderService</key>
