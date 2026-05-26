@@ -1,12 +1,29 @@
 import Foundation
+import Logging
 import Network
 
 final class LANPasteboardServer {
   static let shared = LANPasteboardServer()
 
+  typealias PasteboardWriter = (HistoryItem) -> Void
+
+  enum State: Equatable {
+    case stopped
+    case starting(port: UInt16)
+    case running(port: UInt16)
+    case failed(port: UInt16?, reason: String)
+  }
+
   private enum Response {
     static let ok = "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    static let health = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
+    static let health = [
+      "HTTP/1.1 200 OK",
+      "Content-Type: text/plain",
+      "Content-Length: 2",
+      "Connection: close",
+      "",
+      "OK"
+    ].joined(separator: "\r\n")
     static let badRequest = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     static let unauthorized = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     static let notFound = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -15,25 +32,28 @@ final class LANPasteboardServer {
 
   static let secretHeaderName = "X-Maccy-LAN-Secret"
 
+  private let logger = Logger(label: "org.p0deje.Maccy.LANPasteboardServer")
   private let queue = DispatchQueue(label: "org.p0deje.Maccy.LANPasteboardServer")
   private let decoder = JSONDecoder()
+  private let pasteboardWriter: PasteboardWriter
   private let maxHeaderSize = 64 * 1024
   private let maxRequestSize = 128 * 1024 * 1024
   private let requestTimeout: DispatchTimeInterval = .seconds(30)
   private var listener: NWListener?
   private var sharedSecret = ""
+  private var state = State.stopped
 
-  private init() {
+  init(pasteboardWriter: @escaping PasteboardWriter = { item in
+    Task { @MainActor in
+      Clipboard.shared.copy(item)
+    }
+  }) {
+    self.pasteboardWriter = pasteboardWriter
     decoder.dateDecodingStrategy = .iso8601
   }
 
   func start(port: UInt16 = 38755, sharedSecret: String) {
     let normalizedSecret = sharedSecret.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !normalizedSecret.isEmpty else {
-      print("Unable to start LAN pasteboard server: shared secret is not configured")
-      stop()
-      return
-    }
 
     queue.async { [weak self] in
       self?.startOnQueue(port: port, sharedSecret: normalizedSecret)
@@ -46,15 +66,30 @@ final class LANPasteboardServer {
     }
   }
 
+  func currentState() -> State {
+    queue.sync {
+      state
+    }
+  }
+
   private func startOnQueue(port: UInt16, sharedSecret: String) {
-    guard listener == nil else {
+    stopOnQueue()
+
+    guard !sharedSecret.isEmpty else {
+      let reason = "shared secret is not configured"
+      logger.warning("Unable to start LAN pasteboard server: \(reason)")
+      state = .failed(port: port, reason: reason)
       return
     }
 
     guard let endpointPort = NWEndpoint.Port(rawValue: port) else {
-      print("Unable to start LAN pasteboard server: invalid port \(port)")
+      let reason = "invalid port \(port)"
+      logger.error("Unable to start LAN pasteboard server: \(reason)")
+      state = .failed(port: port, reason: reason)
       return
     }
+
+    state = .starting(port: port)
 
     do {
       let listener = try NWListener(using: .tcp, on: endpointPort)
@@ -62,25 +97,36 @@ final class LANPasteboardServer {
         self?.handle(connection)
       }
       listener.stateUpdateHandler = { [weak self, weak listener] state in
-        if case .failed = state {
-          self?.stop(listener)
+        guard let self else { return }
+
+        switch state {
+        case .ready:
+          let activePort = listener?.port?.rawValue ?? port
+          self.logger.info("LAN pasteboard server listening on port \(activePort)")
+          self.state = .running(port: activePort)
+        case .failed(let error):
+          let activePort = listener?.port?.rawValue ?? port
+          self.logger.error("LAN pasteboard server failed on port \(activePort): \(error.localizedDescription)")
+          self.stopOnQueue(
+            matching: listener,
+            nextState: .failed(port: activePort, reason: error.localizedDescription)
+          )
+        case .cancelled:
+          self.stopOnQueue(matching: listener)
+        default:
+          break
         }
       }
-      listener.start(queue: queue)
       self.listener = listener
       self.sharedSecret = sharedSecret
+      listener.start(queue: queue)
     } catch {
-      print("Unable to start LAN pasteboard server: \(error)")
+      logger.error("Unable to start LAN pasteboard server: \(error.localizedDescription)")
+      state = .failed(port: port, reason: error.localizedDescription)
     }
   }
 
-  private func stop(_ expectedListener: NWListener?) {
-    queue.async { [weak self] in
-      self?.stopOnQueue(matching: expectedListener)
-    }
-  }
-
-  private func stopOnQueue(matching expectedListener: NWListener? = nil) {
+  private func stopOnQueue(matching expectedListener: NWListener? = nil, nextState: State = .stopped) {
     if let expectedListener, listener !== expectedListener {
       return
     }
@@ -88,6 +134,7 @@ final class LANPasteboardServer {
     listener?.cancel()
     listener = nil
     sharedSecret = ""
+    state = nextState
   }
 
   private func handle(_ connection: NWConnection) {
@@ -152,9 +199,7 @@ final class LANPasteboardServer {
     do {
       let payload = try decoder.decode(LANPasteboardPayload.self, from: body)
       try payload.validate()
-      Task { @MainActor in
-        Clipboard.shared.copy(payload.historyItem())
-      }
+      pasteboardWriter(payload.historyItem())
       send(Response.ok, on: connection)
     } catch {
       send(Response.badRequest, on: connection)

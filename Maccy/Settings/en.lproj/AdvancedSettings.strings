@@ -8,3 +8,14 @@
 "ClearHistoryOnQuitTooltip" = "Automatically remove all unpinned items before quitting the application.";
 "ClearSystemClipboard" = "Clear the system clipboard too";
 "ClearSystemClipboardTooltip" = "When enabled, clearing the history would also clear the current system clipboard.";
+"LANPasteboardServer" = "LAN pasteboard server";
+"LANPasteboardServerFailed" = "Unable to start: %@.";
+"LANPasteboardServerGenerateSecret" = "Generate";
+"LANPasteboardServerPort" = "Port:";
+"LANPasteboardServerRunning" = "Listening on port %@.";
+"LANPasteboardServerSecret" = "Secret:";
+"LANPasteboardServerSecretRequired" = "Secret required before the server can start.";
+"LANPasteboardServerSecurityWarning" = "Use only on trusted local networks. V1 authenticates writes with the shared secret, but does not encrypt traffic.";
+"LANPasteboardServerStarting" = "Starting on port %@.";
+"LANPasteboardServerStopped" = "Stopped.";
+"LANPasteboardServerWaiting" = "Waiting for server to start.";

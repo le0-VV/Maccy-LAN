@@ -17,6 +17,7 @@ Maccy works on macOS Sonoma 14 or higher.
 * [Install](#install)
 * [Usage](#usage)
 * [Advanced](#advanced)
+  * [LAN Pasteboard Server](#lan-pasteboard-server)
   * [Ignore Copied Items](#ignore-copied-items)
   * [Ignore Custom Copy Types](#ignore-custom-copy-types)
   * [Speed up Clipboard Check Interval](#speed-up-clipboard-check-interval)
@@ -64,6 +65,15 @@ brew install maccy
 12. To customize the behavior, check "Preferences…" window, or press <kbd>COMMAND (⌘)</kbd> + <kbd>,</kbd>.
 
 ## Advanced
+
+### LAN Pasteboard Server
+
+Maccy-LAN includes an opt-in V1 server that receives pasteboard payloads from trusted devices on
+the same local network. It is disabled by default, requires a shared secret, and does not encrypt
+traffic in V1, so use it only on trusted networks.
+
+See [LAN Pasteboard Server V1](docs/lan-pasteboard-server.md) for setup, API, payload schema,
+security scope, and verification details.
 
 ### Ignore Copied Items
 
